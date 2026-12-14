@@ -17,12 +17,15 @@ add_executable(VoiceServer
 
 target_link_libraries(VoiceServer PRIVATE Qt6::Core Qt6::Network Qt6::Sql)
 
-add_custom_command(TARGET VoiceServer POST_BUILD
-    COMMAND "C:/Qt/6.11.2/mingw_64/bin/windeployqt.exe"
-            --no-translations --no-qml --release
-            "$<TARGET_FILE:VoiceServer>"
-    VERBATIM
-)
+# 🔹 КРОССПЛАТФОРМЕННАЯ МАГИЯ: windeployqt только на Windows 🔹
+if(WIN32)
+    add_custom_command(TARGET VoiceServer POST_BUILD
+        COMMAND "C:/Qt/6.11.2/mingw_64/bin/windeployqt.exe"
+                --no-translations --no-qml --release
+                "$<TARGET_FILE:VoiceServer>"
+        VERBATIM
+    )
+endif()
 
 # Копируем config.ini в папку сборки
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/config.ini DESTINATION ${CMAKE_CURRENT_BINARY_DIR})

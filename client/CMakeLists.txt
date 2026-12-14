@@ -18,12 +18,14 @@ add_executable(VoiceClient WIN32
 
 target_link_libraries(VoiceClient PRIVATE Qt6::Core Qt6::Network Qt6::Widgets Qt6::Multimedia)
 
-add_custom_command(TARGET VoiceClient POST_BUILD
-    COMMAND "C:/Qt/6.11.2/mingw_64/bin/windeployqt.exe"
-            --no-translations --no-qml --release
-            "$<TARGET_FILE:VoiceClient>"
-    VERBATIM
-)
+if(WIN32)
+    add_custom_command(TARGET VoiceClient POST_BUILD
+        COMMAND "C:/Qt/6.11.2/mingw_64/bin/windeployqt.exe"
+                --no-translations --no-qml --release
+                "$<TARGET_FILE:VoiceClient>"
+        VERBATIM
+    )
+endif()
 
 # Копируем config.ini в папку сборки
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/config.ini DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
