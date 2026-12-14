@@ -14,6 +14,8 @@ add_executable(VoiceClient WIN32
     tcp_client.h tcp_client.cpp
     mainwindow.h mainwindow.cpp
     audio_manager.h audio_manager.cpp
+    settings_manager.h settings_manager.cpp
+    settings_dialog.h settings_dialog.cpp
 )
 
 target_link_libraries(VoiceClient PRIVATE Qt6::Core Qt6::Network Qt6::Widgets Qt6::Multimedia)

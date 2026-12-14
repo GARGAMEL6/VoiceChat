@@ -11,6 +11,8 @@
 #include <QSlider> 
 #include "tcp_client.h"
 #include "audio_manager.h"
+#include "settings_manager.h"
+#include "settings_dialog.h"
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -27,6 +29,7 @@ private slots:
     void onError(const QString& errorText);
     void onCommandReceived(const QString& cmd, const QJsonObject& data, int reqId);
     void onHistoryScroll(int value);
+    void onSettingsClicked();
     
     // 🔹 Слоты для голосовой комнаты
     void onJoinVoiceRoom();
@@ -47,6 +50,7 @@ private:
     void switchToLogin();
     void switchToChat();
     void addMessageToChat(const QString& from, const QString& text, qint64 ts, qint64 id, bool prepend = false);
+    void applyTheme(const QString& theme);
 
     TcpClient* m_client;
     QStackedWidget* m_stack;
@@ -56,6 +60,7 @@ private:
     QPushButton* m_btnLogin;
     QPushButton* m_btnRegister;
     QLabel* m_lblStatus;
+    QLabel* m_lblLoginError;
     
     QListWidget* m_listMessages;
     QLineEdit* m_editMessage;
@@ -83,4 +88,6 @@ private:
     
     QMediaDevices m_mediaDevices;
     
+    SettingsManager* m_settings;
+    QPushButton* m_btnSettings;
 };

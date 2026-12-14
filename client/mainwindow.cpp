@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include <QApplication>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QMessageBox>
@@ -12,60 +13,92 @@ MainWindow::MainWindow(TcpClient* client, QWidget* parent)
     : QMainWindow(parent), m_client(client), m_stack(new QStackedWidget(this)),
       m_isLoadingHistory(false), m_isHistoryExhausted(false),
       m_audioManager(new AudioManager(this)),
-      m_udpSocket(new QUdpSocket(this)), // <-- ДОБАВЛЕНО
-      m_inVoiceRoom(false),              // <-- ДОБАВЛЕНО
-      m_localUdpPort(0),
-      m_isMuted(false) // <-- ДОБАВЛЕНО
-{
-    setCentralWidget(m_stack);
-    setWindowTitle("Voice Chat");
-    resize(400, 350);
-
-    setupLoginUI();
-    setupChatUI();
-
+      m_udpSocket(new QUdpSocket(this)),
+      m_inVoiceRoom(false), m_localUdpPort(0), m_isMuted(false) {
+    
+    // === ИНИЦИАЛИЗАЦИЯ НАСТРОЕК (в самом начале!) ===
+    m_settings = new SettingsManager(this);
+    m_settings->load();
+    
+    // === ГЛАВНЫЙ КОНТЕЙНЕР ===
+    QWidget* centralWidget = new QWidget(this);
+    QVBoxLayout* mainLayout = new QVBoxLayout(centralWidget);
+    mainLayout->setContentsMargins(0, 0, 0, 0);  // Убираем отступы
+    mainLayout->setSpacing(0);
+    
+    // === ТОНКАЯ ВЕРХНЯЯ ПАНЕЛЬ ===
+    QWidget* topBar = new QWidget;
+    topBar->setFixedHeight(35);  // Тонкая полоска
+    topBar->setStyleSheet("background-color: #f0f0f0; border-bottom: 1px solid #d0d0d0;");
+    
+    QHBoxLayout* topLayout = new QHBoxLayout(topBar);
+    topLayout->setContentsMargins(10, 0, 10, 0);
+    
+    // Статус слева
+    m_lblStatus = new QLabel("⚪ Не подключено");
+    m_lblStatus->setStyleSheet("color: #666; font-size: 11px;");
+    topLayout->addWidget(m_lblStatus);
+    
+    topLayout->addStretch();
+    
+    // Кнопка настроек справа (минималистичная)
+    m_btnSettings = new QPushButton("⚙");
+    m_btnSettings->setFixedSize(28, 28);
+    m_btnSettings->setStyleSheet(
+        "QPushButton { background: transparent; border: none; font-size: 16px; color: #666; }"
+        "QPushButton:hover { background-color: #e0e0e0; border-radius: 4px; }"
+    );
+    connect(m_btnSettings, &QPushButton::clicked, this, &MainWindow::onSettingsClicked);
+    topLayout->addWidget(m_btnSettings);
+    
+    mainLayout->addWidget(topBar);
+    
+    // === STACKED WIDGET (основная область) ===
+    mainLayout->addWidget(m_stack, 1);
+    
+    setCentralWidget(centralWidget);
+    
+    // === ПОДКЛЮЧЕНИЕ СИГНАЛОВ ===
     connect(m_client, &TcpClient::connected, this, &MainWindow::onConnected);
     connect(m_client, &TcpClient::disconnected, this, &MainWindow::onDisconnected);
     connect(m_client, &TcpClient::errorOccurred, this, &MainWindow::onError);
     connect(m_client, &TcpClient::messageReceived, this, &MainWindow::onCommandReceived);
-    
     connect(&m_mediaDevices, &QMediaDevices::audioInputsChanged, this, &MainWindow::onAudioDevicesChanged);
     connect(&m_mediaDevices, &QMediaDevices::audioOutputsChanged, this, &MainWindow::onAudioDevicesChanged);
-    // ...
-    
-    
 
+    setupLoginUI();
+    setupChatUI();
+    
+    // Применяем тему из настроек
+    applyTheme(m_settings->theme());
+    
     switchToLogin();
 }
 
 void MainWindow::setupLoginUI() {
     QWidget* page = new QWidget;
     QVBoxLayout* layout = new QVBoxLayout(page);
-
     layout->addWidget(new QLabel("Логин:"));
     m_editLogin = new QLineEdit;
     layout->addWidget(m_editLogin);
-
     layout->addWidget(new QLabel("Пароль:"));
     m_editPass = new QLineEdit;
     m_editPass->setEchoMode(QLineEdit::Password);
     layout->addWidget(m_editPass);
-
     m_btnLogin = new QPushButton("Войти");
     layout->addWidget(m_btnLogin);
-
     m_btnRegister = new QPushButton("Зарегистрироваться");
     layout->addWidget(m_btnRegister);
-
-    m_lblStatus = new QLabel;
-    m_lblStatus->setStyleSheet("color: red;");
-    layout->addWidget(m_lblStatus);
-
+    
+    // ✅ ИСПРАВЛЕНО: Используем новую переменную, не трогаем m_lblStatus
+    m_lblLoginError = new QLabel;
+    m_lblLoginError->setStyleSheet("color: red;");
+    layout->addWidget(m_lblLoginError);
+    
     layout->addStretch();
-
+    
     connect(m_btnLogin, &QPushButton::clicked, this, &MainWindow::onLoginClicked);
     connect(m_btnRegister, &QPushButton::clicked, this, &MainWindow::onRegisterClicked);
-
     m_stack->addWidget(page);
 }
 
@@ -164,21 +197,21 @@ void MainWindow::onLoginClicked() {
     QString pass = m_editPass->text();
 
     if (login.isEmpty() || pass.isEmpty()) {
-        m_lblStatus->setText("Заполните все поля");
+        m_lblLoginError->setText("Заполните все поля"); // <-- ИСПРАВЛЕНО
         return;
     }
-
-    m_currentUser = login;
-
-    m_lblStatus->setStyleSheet("color: gray;");
-    m_lblStatus->setText("Подключение...");
     
-    // 🔹 Проверяем, не подключены ли уже
+    m_lblLoginError->clear(); // Очищаем ошибку при новой попытке
+    m_currentUser = login;
+    
+    // Верхняя панель показывает процесс
+    m_lblStatus->setText("🟡 Подключение..."); 
+    m_lblStatus->setStyleSheet("color: #d32f2f; font-size: 11px;");
+
     if (!m_client->isConnected()) {
         m_client->connectToServer();
     }
 
-    // Отправляем LOGIN с задержкой (даём время на подключение)
     QTimer::singleShot(500, [this, login, pass]() {
         QJsonObject data;
         data["login"] = login;
@@ -192,13 +225,14 @@ void MainWindow::onRegisterClicked() {
     QString pass = m_editPass->text();
 
     if (login.isEmpty() || pass.isEmpty()) {
-        m_lblStatus->setText("Заполните все поля");
+        m_lblLoginError->setText("Заполните все поля"); // <-- ИСПРАВЛЕНО
         return;
     }
 
-    m_lblStatus->setStyleSheet("color: gray;");
-    m_lblStatus->setText("Подключение...");
-    
+    m_lblLoginError->clear();
+    m_lblStatus->setText("🟡 Подключение...");
+    m_lblStatus->setStyleSheet("color: #d32f2f; font-size: 11px;");
+
     if (!m_client->isConnected()) {
         m_client->connectToServer();
     }
@@ -224,19 +258,20 @@ void MainWindow::onSendClicked() {
 }
 
 void MainWindow::onConnected() {
-    qDebug() << "[GUI] Connected to server";
-    m_lblStatus->setText("Подключено. Авторизация...");
+    m_lblStatus->setText("🟢 " + m_settings->serverHost());
+    m_lblStatus->setStyleSheet("color: #2e7d32; font-size: 11px; font-weight: bold;");
 }
 
 void MainWindow::onDisconnected() {
-    qDebug() << "[GUI] Disconnected";
-    m_lblStatus->setText("Отключено от сервера");
+    m_lblStatus->setText("⚪ Не подключено");
+    m_lblStatus->setStyleSheet("color: #666; font-size: 11px;");
     switchToLogin();
 }
 
 void MainWindow::onError(const QString& errorText) {
-    qWarning() << "[GUI] Error:" << errorText;
-    m_lblStatus->setText("Ошибка: " + errorText);
+    m_lblStatus->setText("🟡 Ошибка");
+    m_lblStatus->setStyleSheet("color: #d32f2f; font-size: 11px;");
+    m_lblStatus->setToolTip(errorText);  // Показываем детали при наведении
 }
 
 void MainWindow::onCommandReceived(const QString& cmd, const QJsonObject& data, int reqId) {
@@ -298,29 +333,27 @@ void MainWindow::onCommandReceived(const QString& cmd, const QJsonObject& data, 
     if (cmd == "REGISTER_ACK") {
         QString status = data["status"].toString();
         if (status == "ok") {
-            m_lblStatus->setText("Регистрация успешна! Теперь войдите.");
-            m_lblStatus->setStyleSheet("color: green;");
+            m_lblLoginError->setText("Регистрация успешна! Теперь войдите.");
+            m_lblLoginError->setStyleSheet("color: green;");
         } else {
-            QString reason = data["reason"].toString();
-            m_lblStatus->setText("Ошибка регистрации: " + reason);
-            m_lblStatus->setStyleSheet("color: red;");
+            m_lblLoginError->setText("Ошибка регистрации: " + data["reason"].toString());
+            m_lblLoginError->setStyleSheet("color: red;");
         }
     }
     else if (cmd == "LOGIN_ACK") {
         QString status = data["status"].toString();
         if (status == "ok") {
-            // 🔹 БЕРИ ЛОГИН ИЗ ПОЛЯ ВВОДА, НО ТОЛЬКО ЕСЛИ ОНО НЕ ПУСТОЕ
-            // ИЛИ лучше: сервер должен возвращать логин в ответе
+            m_lblLoginError->clear(); // Успех, очищаем поле ошибок
+            
             QString login = m_editLogin->text().trimmed();
             if (!login.isEmpty()) {
                 m_currentUser = login;
             }
             
-            m_lblStatus->clear();
-            m_lblStatus->setStyleSheet("color: gray;");
+            m_lblStatus->clear(); // Очищаем верхнюю панель перед переходом
             switchToChat();
             
-            // Системное сообщение
+            // Системное сообщение в чат
             QListWidgetItem* sysItem = new QListWidgetItem(
                 "[Система] Вы вошли как " + m_currentUser, m_listMessages);
             sysItem->setBackground(QColor(220, 220, 255));
@@ -332,10 +365,8 @@ void MainWindow::onCommandReceived(const QString& cmd, const QJsonObject& data, 
             m_listMessages->scrollToBottom();
         } else {
             m_currentUser.clear();
-            
-            QString reason = data["reason"].toString();
-            m_lblStatus->setText("Ошибка входа: " + reason);
-            m_lblStatus->setStyleSheet("color: red;");
+            m_lblLoginError->setText("Ошибка входа: " + data["reason"].toString()); // <-- ИСПРАВЛЕНО
+            m_lblLoginError->setStyleSheet("color: red;");
         }
     }
     else if (cmd == "CHAT_MSG") {
@@ -631,4 +662,58 @@ void MainWindow::onAudioDevicesChanged() {
     
     m_comboMic->blockSignals(false);
     m_comboSpeaker->blockSignals(false);
+}
+
+
+void MainWindow::applyTheme(const QString& theme) {
+    if (theme == "dark") {
+        qApp->setStyleSheet(
+            "QMainWindow { background-color: #2b2b2b; color: #e0e0e0; }"
+            "QWidget { background-color: #2b2b2b; color: #e0e0e0; }"
+            "QLineEdit, QTextEdit, QListWidget { background-color: #3b3b3b; color: #e0e0e0; border: 1px solid #555; }"
+            "QPushButton { background-color: #4a4a4a; color: #e0e0e0; border: 1px solid #555; padding: 5px 15px; }"
+            "QPushButton:hover { background-color: #5a5a5a; }"
+            "QComboBox { background-color: #3b3b3b; color: #e0e0e0; border: 1px solid #555; }"
+            "QLabel { color: #e0e0e0; }"
+        );
+    } else {
+        qApp->setStyleSheet("");  // Сброс к системной теме
+    }
+}
+
+
+void MainWindow::onSettingsClicked() {
+    SettingsDialog dialog(m_settings, this);
+    
+    // Запоминаем старые значения
+    QString oldHost = m_settings->serverHost();
+    quint16 oldTcpPort = m_settings->tcpPort();
+    QString oldTheme = m_settings->theme();
+    
+    if (dialog.exec() == QDialog::Accepted) {
+        // Применяем тему, если изменилась
+        if (m_settings->theme() != oldTheme) {
+            applyTheme(m_settings->theme());
+        }
+        
+        // Если изменились сетевые настройки — переподключаемся
+        if (m_settings->serverHost() != oldHost || m_settings->tcpPort() != oldTcpPort) {
+            qDebug() << "[GUI] Network settings changed, reconnecting...";
+            
+            if (m_client->isConnected()) {
+                m_client->disconnectFromServer();
+            }
+            
+            m_lblStatus->setText("🟡 Переподключение...");
+            
+            // Обновляем параметры клиента
+            m_client->setHost(m_settings->serverHost());
+            m_client->setTcpPort(m_settings->tcpPort());
+            m_client->setUdpPort(m_settings->udpPort());
+            
+            QTimer::singleShot(500, [this]() {
+                m_client->connectToServer();
+            });
+        }
+    }
 }
